@@ -1,4 +1,5 @@
-﻿import hashlib
+﻿
+import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -10,7 +11,7 @@ from fastapi import (
     Response,
     status,
 )
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,9 +28,13 @@ from app.db.dependencies import get_db
 from app.models.user import User
 from app.models.refresh_token import RefreshToken
 from app.models.email_verification_token import EmailVerificationToken
+from app.models.password_reset_token import PasswordResetToken
 from app.schemas.auth import LoginResponse, TokenResponse, UserLogin
 from app.schemas.user import UserRegister, UserResponse
-from app.services.email_service import send_verification_email
+from app.services.email_service import (
+    send_password_reset_email,
+    send_verification_email,
+)
 
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -37,9 +42,26 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 REFRESH_COOKIE_NAME = "placementpilot_refresh"
 
 
+# -------------------------------
+# REQUEST MODELS
+# -------------------------------
+
 class ResendVerificationRequest(BaseModel):
     email: EmailStr
 
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=20)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+# -------------------------------
+# REFRESH TOKEN COOKIE FUNCTIONS
+# -------------------------------
 
 def set_refresh_cookie(response: Response, token: str):
     response.set_cookie(
@@ -62,6 +84,10 @@ def clear_refresh_cookie(response: Response):
         samesite=settings.REFRESH_TOKEN_COOKIE_SAMESITE,
     )
 
+
+# -------------------------------
+# TOKEN CREATION FUNCTIONS
+# -------------------------------
 
 def save_refresh_token(db: Session, user_id, raw_token: str):
     expires_at = datetime.now(timezone.utc) + timedelta(
@@ -93,6 +119,10 @@ def create_email_verification_token(db: Session, user_id):
 
     return raw_token
 
+
+# -------------------------------
+# USER REGISTRATION
+# -------------------------------
 
 @router.post(
     "/register",
@@ -168,6 +198,10 @@ async def register_user(
     return new_user
 
 
+# -------------------------------
+# RESEND EMAIL VERIFICATION
+# -------------------------------
+
 @router.post("/resend-verification")
 async def resend_verification_email(
     request: ResendVerificationRequest,
@@ -181,8 +215,6 @@ async def resend_verification_email(
         .first()
     )
 
-    # Use the same response for unknown, inactive, and already
-    # verified accounts to avoid revealing account registration status.
     generic_response = {
         "message": (
             "If an active, unverified account exists for this email, "
@@ -228,6 +260,10 @@ async def resend_verification_email(
 
     return generic_response
 
+
+# -------------------------------
+# VERIFY EMAIL
+# -------------------------------
 
 @router.get("/verify-email")
 def verify_email(
@@ -284,6 +320,191 @@ def verify_email(
         "message": "Email verified successfully. You can now log in."
     }
 
+
+# -------------------------------
+# FORGOT PASSWORD
+# -------------------------------
+
+@router.post("/forgot-password")
+async def forgot_password(
+    request: ForgotPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    normalized_email = request.email.strip().lower()
+
+    generic_response = {
+        "message": (
+            "If an eligible account exists for this email, "
+            "a password reset link will be sent."
+        )
+    }
+
+    user = (
+        db.query(User)
+        .filter(User.email == normalized_email)
+        .first()
+    )
+
+    # Do not reveal whether an email is registered.
+    if user is None or not user.is_active or not user.is_verified:
+        return generic_response
+
+    now = datetime.now(timezone.utc)
+
+    try:
+        # Invalidate previous unused reset tokens.
+        db.query(PasswordResetToken).filter(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        ).update(
+            {PasswordResetToken.used_at: now},
+            synchronize_session=False,
+        )
+
+        # Generate a secure reset token.
+        raw_token = secrets.token_urlsafe(32)
+
+        token_hash = hashlib.sha256(
+            raw_token.encode("utf-8")
+        ).hexdigest()
+
+        token_record = PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=now + timedelta(
+                minutes=settings.PASSWORD_RESET_EXPIRE_MINUTES
+            ),
+        )
+
+        db.add(token_record)
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to process the password reset request.",
+        )
+
+    reset_url = (
+        f"{settings.FRONTEND_BASE_URL.rstrip('/')}"
+        f"/reset-password?token={raw_token}"
+    )
+
+    try:
+        await send_password_reset_email(
+            to_email=user.email,
+            full_name=user.full_name,
+            reset_url=reset_url,
+        )
+
+    except Exception:
+        # Invalidate the token if the email could not be delivered.
+        token_record.used_at = datetime.now(timezone.utc)
+        db.commit()
+
+        # Keep the response generic to avoid account enumeration.
+        return generic_response
+
+    return generic_response
+
+
+# -------------------------------
+# RESET PASSWORD
+# -------------------------------
+
+@router.post("/reset-password")
+def reset_password(
+    request: ResetPasswordRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    # Hash the supplied token before looking it up.
+    token_hash = hashlib.sha256(
+        request.token.encode("utf-8")
+    ).hexdigest()
+
+    # Lock the token record to prevent simultaneous reuse.
+    token_record = (
+        db.query(PasswordResetToken)
+        .filter(PasswordResetToken.token_hash == token_hash)
+        .with_for_update()
+        .first()
+    )
+
+    if token_record is None or token_record.used_at is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid or already used password reset link.",
+        )
+
+    now = datetime.now(timezone.utc)
+    expires_at = token_record.expires_at
+
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+    if expires_at <= now:
+        token_record.used_at = now
+        db.commit()
+
+        raise HTTPException(
+            status_code=400,
+            detail="Password reset link has expired.",
+        )
+
+    user = (
+        db.query(User)
+        .filter(User.id == token_record.user_id)
+        .with_for_update()
+        .first()
+    )
+
+    if user is None or not user.is_active or not user.is_verified:
+        raise HTTPException(
+            status_code=400,
+            detail="User account is unavailable.",
+        )
+
+    try:
+        # Store the new password using Argon2 hashing.
+        user.password_hash = hash_password(request.new_password)
+
+        # Mark this reset token as used.
+        token_record.used_at = now
+
+        # Revoke every active refresh-token session.
+        db.query(RefreshToken).filter(
+            RefreshToken.user_id == user.id,
+            RefreshToken.revoked_at.is_(None),
+        ).update(
+            {RefreshToken.revoked_at: now},
+            synchronize_session=False,
+        )
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to reset password. Please try again.",
+        )
+
+    # Clear the browser's refresh-token cookie.
+    clear_refresh_cookie(response)
+
+    return {
+        "message": (
+            "Password reset successfully. "
+            "Please log in using your new password."
+        )
+    }
+
+
+# -------------------------------
+# USER LOGIN
+# -------------------------------
 
 @router.post("/login", response_model=LoginResponse)
 def login_user(
@@ -351,12 +572,20 @@ def login_user(
     )
 
 
+# -------------------------------
+# GET CURRENT USER
+# -------------------------------
+
 @router.get("/me", response_model=UserResponse)
 def get_my_account(
     current_user: User = Depends(get_current_user),
 ):
     return current_user
 
+
+# -------------------------------
+# REFRESH LOGIN SESSION
+# -------------------------------
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh_session(
@@ -463,6 +692,10 @@ def refresh_session(
         expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
 
+
+# -------------------------------
+# USER LOGOUT
+# -------------------------------
 
 @router.post("/logout")
 def logout_user(

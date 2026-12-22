@@ -30,7 +30,13 @@ class Settings(BaseSettings):
 
     # Email verification
     EMAIL_VERIFICATION_EXPIRE_HOURS: int = 24
+
+    # Password reset
+    PASSWORD_RESET_EXPIRE_MINUTES: int = 60
+
+    # Backend and frontend URLs
     BACKEND_BASE_URL: str = "http://127.0.0.1:8000"
+    FRONTEND_BASE_URL: str = "http://localhost:5173"
 
     model_config = SettingsConfigDict(
         env_file=".env",

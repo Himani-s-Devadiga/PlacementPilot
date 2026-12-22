@@ -1,4 +1,5 @@
-﻿import uuid
+﻿
+import uuid
 
 from sqlalchemy import Column, DateTime, ForeignKey, String, Uuid
 from sqlalchemy.sql import func
@@ -29,11 +30,20 @@ class RefreshToken(Base):
         index=True,
     )
 
-    expires_at = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
 
-    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
-    replaced_by_token_hash = Column(String(64), nullable=True)
+    replaced_by_token_hash = Column(
+        String(64),
+        nullable=True,
+    )
 
     created_at = Column(
         DateTime(timezone=True),
