@@ -36,7 +36,7 @@ The project follows a modular architecture with a React frontend, FastAPI backen
 - Role-based access control
 
 ## ✅ Implemented Modules
-- started module 2
+- completed module 2
 
 ### Module 1: Authentication & User Management
 
