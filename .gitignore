@@ -55,3 +55,6 @@ backend/app/api/auth_backup.py
 backend/test_cookie.py
 backend/test_email.py
 backend/test_smtp.py
+# Student resume uploads - keep private
+backend/storage/resumes/*
+!backend/storage/resumes/.gitkeep

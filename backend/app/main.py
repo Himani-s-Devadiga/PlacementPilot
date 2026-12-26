@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, HTTPException
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from app.api.student_profile import router as student_profile_router
 
 from app.db.session import engine
 from app.api.auth import router as auth_router
@@ -25,7 +26,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(admin_router)
-
+app.include_router(student_profile_router)
 
 @app.get("/")
 def home():

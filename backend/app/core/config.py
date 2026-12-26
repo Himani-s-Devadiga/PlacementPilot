@@ -1,5 +1,10 @@
 
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+_BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
@@ -37,6 +42,11 @@ class Settings(BaseSettings):
     # Backend and frontend URLs
     BACKEND_BASE_URL: str = "http://127.0.0.1:8000"
     FRONTEND_BASE_URL: str = "http://localhost:5173"
+
+    # Resume files are stored on disk. The database keeps metadata only.
+    RESUME_STORAGE_DIR: str = str(_BACKEND_ROOT / "storage" / "resumes")
+    RESUME_MAX_BYTES: int = 5 * 1024 * 1024
+    RESUME_MAX_COUNT: int = 3
 
     model_config = SettingsConfigDict(
         env_file=".env",

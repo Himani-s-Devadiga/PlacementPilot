@@ -1,19 +1,13 @@
-
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
-
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+import { apiFetch } from "../services/api";
 
 type ProtectedRouteProps = {
   children: React.ReactNode;
   allowedRole: "student" | "admin";
 };
 
-function ProtectedRoute({
-  children,
-  allowedRole,
-}: ProtectedRouteProps) {
+function ProtectedRoute({ children, allowedRole }: ProtectedRouteProps) {
   const [status, setStatus] = useState<
     "loading" | "authorized" | "unauthorized" | "forbidden" | "error"
   >("loading");
@@ -25,23 +19,15 @@ function ProtectedRoute({
       const token = sessionStorage.getItem("access_token");
 
       if (!token) {
-        setStatus("unauthorized");
+        if (!cancelled) setStatus("unauthorized");
         return;
       }
 
       try {
-        const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        const response = await apiFetch("/api/auth/me");
 
         if (!response.ok) {
           if (response.status === 401) {
-            sessionStorage.removeItem("access_token");
-            sessionStorage.removeItem("user");
-
             if (!cancelled) setStatus("unauthorized");
             return;
           }
@@ -54,9 +40,7 @@ function ProtectedRoute({
         sessionStorage.setItem("user", JSON.stringify(user));
 
         if (!cancelled) {
-          setStatus(
-            user.role === allowedRole ? "authorized" : "forbidden"
-          );
+          setStatus(user.role === allowedRole ? "authorized" : "forbidden");
         }
       } catch {
         if (!cancelled) setStatus("error");
@@ -90,7 +74,8 @@ function ProtectedRoute({
     return (
       <div className="flex min-h-screen items-center justify-center">
         <p className="text-red-600">
-          Unable to verify your session. Please check your connection and try again.
+          Unable to verify your session. Please check your connection and try
+          again.
         </p>
       </div>
     );

@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -11,9 +10,7 @@ function Dashboard() {
 
   const storedUser = sessionStorage.getItem("user");
 
-  const user = storedUser
-    ? JSON.parse(storedUser)
-    : null;
+  const user = storedUser ? JSON.parse(storedUser) : null;
 
   async function handleLogout() {
     setIsLoggingOut(true);
@@ -35,9 +32,7 @@ function Dashboard() {
   return (
     <div className="min-h-screen bg-slate-100">
       <header className="flex items-center justify-between bg-white px-6 py-5 shadow-sm">
-        <h1 className="text-2xl font-bold text-indigo-700">
-          PlacementPilot
-        </h1>
+        <h1 className="text-2xl font-bold text-indigo-700">PlacementPilot</h1>
 
         <button
           onClick={handleLogout}
@@ -82,28 +77,36 @@ function Dashboard() {
         </section>
 
         <section className="mt-8 grid gap-6 md:grid-cols-3">
-          <div className="rounded-xl bg-white p-6 shadow-sm">
-            <h3 className="font-semibold text-slate-800">
-              My Profile
-            </h3>
+          <div
+            onClick={() => navigate("/profile")}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                navigate("/profile");
+              }
+            }}
+            className="cursor-pointer rounded-xl bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+          >
+            <h3 className="font-semibold text-slate-800">My Profile</h3>
             <p className="mt-2 text-sm text-slate-500">
               View and manage your student information.
+            </p>
+            <p className="mt-4 text-sm font-semibold text-indigo-600">
+              Complete your profile →
             </p>
           </div>
 
           <div className="rounded-xl bg-white p-6 shadow-sm">
-            <h3 className="font-semibold text-slate-800">
-              Assessments
-            </h3>
+            <h3 className="font-semibold text-slate-800">Assessments</h3>
             <p className="mt-2 text-sm text-slate-500">
               Prepare for placement assessments.
             </p>
           </div>
 
           <div className="rounded-xl bg-white p-6 shadow-sm">
-            <h3 className="font-semibold text-slate-800">
-              Progress
-            </h3>
+            <h3 className="font-semibold text-slate-800">Progress</h3>
             <p className="mt-2 text-sm text-slate-500">
               Track your placement preparation progress.
             </p>
