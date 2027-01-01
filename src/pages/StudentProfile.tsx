@@ -5,7 +5,9 @@ import { apiFetch } from "../services/api";
 import AcademicDetails from "../components/AcademicDetails";
 import SkillsManagement from "../components/SkillsManagement";
 import CareerPreferences from "../components/CareerPreferences";
-import ResumeManagement from "../components/ResumeManagement";
+import ResumeManagement, {
+  type ResumeExtractionSuggestions,
+} from "../components/ResumeManagement";
 
 interface PersonalInfo {
   phone: string | null;
@@ -46,6 +48,9 @@ function StudentProfilePage() {
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [formData, setFormData] = useState<PersonalInfo>(emptyPersonalInfo);
 
+  const [extractedSuggestions, setExtractedSuggestions] =
+    useState<ResumeExtractionSuggestions | null>(null);
+
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
@@ -85,6 +90,42 @@ function StudentProfilePage() {
 
     initializeProfile();
   }, [navigate]);
+
+  function handleApplySuggestions(suggestions: ResumeExtractionSuggestions) {
+    setExtractedSuggestions(suggestions);
+
+    // Fill only empty personal fields.
+    // Existing student information will not be overwritten.
+    setFormData((previous) => {
+      const updated = { ...previous };
+      const personal = suggestions.personal;
+
+      if (!personal) return updated;
+
+      const fields = [
+        "phone",
+        "city",
+        "state",
+        "linkedin_url",
+        "github_url",
+        "portfolio_url",
+        "summary",
+      ] as const;
+
+      fields.forEach((field) => {
+        const suggestedValue = personal[field];
+
+        if (!updated[field]?.trim() && suggestedValue?.trim()) {
+          updated[field] = suggestedValue;
+        }
+      });
+
+      return updated;
+    });
+
+    setSuccess("Resume suggestions added. Review your profile sections.");
+    setError("");
+  }
 
   function handleChange(field: keyof PersonalInfo, value: string) {
     setFormData((previous) => ({
@@ -178,7 +219,8 @@ function StudentProfilePage() {
           <h2 className="mt-2 text-3xl font-bold text-slate-800">My Profile</h2>
 
           <p className="mt-2 text-slate-500">
-            Manage your personal, academic and career information.
+            Upload your resume to prefill available details, then review and
+            complete your profile.
           </p>
 
           {isLoading && (
@@ -215,6 +257,9 @@ function StudentProfilePage() {
                 </div>
               </div>
 
+              {/* Resume Management - First */}
+              <ResumeManagement onApplySuggestions={handleApplySuggestions} />
+
               {/* Personal Information */}
               <div className="mt-8 border-t border-slate-200 pt-6">
                 <h3 className="text-lg font-bold text-slate-800">
@@ -222,8 +267,8 @@ function StudentProfilePage() {
                 </h3>
 
                 <p className="mt-1 text-sm text-slate-500">
-                  Welcome, {profile.account.full_name}. Update your contact
-                  details and personal information below.
+                  Welcome, {profile.account.full_name}. Review the suggested
+                  details and fill in any missing information.
                 </p>
 
                 <form onSubmit={handleSave} className="mt-6 space-y-6">
@@ -420,16 +465,13 @@ function StudentProfilePage() {
               </div>
 
               {/* Academic Details */}
-              <AcademicDetails />
+              <AcademicDetails suggestions={extractedSuggestions?.academic} />
 
               {/* Skills Management */}
-              <SkillsManagement />
+              <SkillsManagement suggestions={extractedSuggestions?.skills} />
 
               {/* Career Preferences */}
               <CareerPreferences />
-
-              {/* Resume Management */}
-              <ResumeManagement />
             </>
           )}
         </section>

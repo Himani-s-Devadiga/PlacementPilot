@@ -131,3 +131,16 @@ class StudentProfileResponse(BaseModel):
     resumes: list[StudentResumeResponse] = Field(default_factory=list)
     completion_percentage: int = Field(ge=0, le=100)
     sections: dict[str, bool] = Field(default_factory=dict)
+# --------------------------------------------------
+# Resume extraction
+# --------------------------------------------------
+
+class ResumeExtractionSuggestions(BaseModel):
+    personal: StudentPersonalUpdate | None = None
+    academic: StudentAcademicUpdate | None = None
+    skills: list[str] = Field(default_factory=list)
+
+
+class ResumeExtractionResponse(BaseModel):
+    suggestions: ResumeExtractionSuggestions
+    warnings: list[str] = Field(default_factory=list)
