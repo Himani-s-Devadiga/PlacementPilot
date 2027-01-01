@@ -20,6 +20,13 @@ type AdminUser = {
   created_at: string;
 };
 
+type AdminStatistics = {
+  total_users: number;
+  total_students: number;
+  total_admins: number;
+  active_users: number;
+};
+
 function readStoredAdmin(): StoredAdmin | null {
   const storedUser = sessionStorage.getItem("user");
 
@@ -89,10 +96,20 @@ function formatRegistrationDate(value: string) {
 
 function AdminDashboard() {
   const navigate = useNavigate();
+
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  // User management
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [isLoadingUsers, setIsLoadingUsers] = useState(true);
   const [loadError, setLoadError] = useState("");
+
+  // Platform statistics
+  const [statistics, setStatistics] = useState<AdminStatistics | null>(null);
+  const [isLoadingStatistics, setIsLoadingStatistics] = useState(true);
+  const [statisticsError, setStatisticsError] = useState("");
+
+  // Account actions
   const [actionError, setActionError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
@@ -107,6 +124,7 @@ function AdminDashboard() {
     navigate("/login", { replace: true });
   }
 
+  // Load all users
   useEffect(() => {
     let cancelled = false;
 
@@ -145,7 +163,7 @@ function AdminDashboard() {
 
         if (!response.ok || !Array.isArray(data)) {
           throw new Error(
-            getErrorMessage(data, "Unable to load users. Please try again.")
+            getErrorMessage(data, "Unable to load users. Please try again."),
           );
         }
 
@@ -156,7 +174,7 @@ function AdminDashboard() {
           setLoadError(
             error instanceof Error
               ? error.message
-              : "Unable to connect to the server. Please try again."
+              : "Unable to connect to the server. Please try again.",
           );
         }
       } finally {
@@ -173,6 +191,81 @@ function AdminDashboard() {
     };
   }, [usersRequestId, navigate]);
 
+  // Load platform statistics
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadStatistics() {
+      const token = sessionStorage.getItem("access_token");
+
+      if (!token) {
+        if (!cancelled) {
+          clearSessionAndRedirect();
+        }
+        return;
+      }
+
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/admin/statistics`, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        const data: unknown = await response.json().catch(() => null);
+
+        if (cancelled) {
+          return;
+        }
+
+        if (response.status === 401) {
+          clearSessionAndRedirect();
+          return;
+        }
+
+        if (!response.ok || !data || typeof data !== "object") {
+          throw new Error(
+            getErrorMessage(data, "Unable to load platform statistics."),
+          );
+        }
+
+        const result = data as AdminStatistics;
+
+        if (
+          typeof result.total_users !== "number" ||
+          typeof result.total_students !== "number" ||
+          typeof result.total_admins !== "number" ||
+          typeof result.active_users !== "number"
+        ) {
+          throw new Error("Invalid statistics response from server.");
+        }
+
+        setStatistics(result);
+        setStatisticsError("");
+      } catch (error) {
+        if (!cancelled) {
+          setStatisticsError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load platform statistics.",
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingStatistics(false);
+        }
+      }
+    }
+
+    void loadStatistics();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
+
+  // Close confirmation dialog using Escape
   useEffect(() => {
     if (!confirmUser) {
       return;
@@ -191,6 +284,7 @@ function AdminDashboard() {
     };
   }, [confirmUser, pendingUserId]);
 
+  // Logout
   async function handleLogout() {
     setIsLoggingOut(true);
 
@@ -208,6 +302,7 @@ function AdminDashboard() {
     }
   }
 
+  // Activate or deactivate an account
   async function updateAccountStatus(account: AdminUser, isActive: boolean) {
     if (!isActive && isOwnAccount(account, readStoredAdmin())) {
       setActionError("You cannot deactivate your own account.");
@@ -237,7 +332,7 @@ function AdminDashboard() {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ is_active: isActive }),
-        }
+        },
       );
 
       const data: unknown = await response.json().catch(() => null);
@@ -251,8 +346,8 @@ function AdminDashboard() {
         throw new Error(
           getErrorMessage(
             data,
-            "Unable to update this account. Please try again."
-          )
+            "Unable to update this account. Please try again.",
+          ),
         );
       }
 
@@ -260,20 +355,32 @@ function AdminDashboard() {
 
       setUsers((currentUsers) =>
         currentUsers.map((item) =>
-          item.id === updatedUser.id ? updatedUser : item
-        )
+          item.id === updatedUser.id ? updatedUser : item,
+        ),
       );
+
       setSuccessMessage(
         isActive
           ? `${updatedUser.full_name}'s account was activated.`
-          : `${updatedUser.full_name}'s account was deactivated.`
+          : `${updatedUser.full_name}'s account was deactivated.`,
       );
+
+      // Refresh statistics after changing account status
+      setStatistics((current) =>
+        current
+          ? {
+              ...current,
+              active_users: current.active_users + (isActive ? 1 : -1),
+            }
+          : current,
+      );
+
       setConfirmUser(null);
     } catch (error) {
       setActionError(
         error instanceof Error
           ? error.message
-          : "Unable to connect to the server. Please try again."
+          : "Unable to connect to the server. Please try again.",
       );
     } finally {
       setPendingUserId(null);
@@ -308,6 +415,7 @@ function AdminDashboard() {
       </header>
 
       <main className="mx-auto max-w-6xl px-6 py-10">
+        {/* Administrator information */}
         <section className="rounded-2xl bg-white p-8 shadow-sm">
           <p className="text-sm font-medium text-indigo-600">
             ADMINISTRATOR DASHBOARD
@@ -332,6 +440,83 @@ function AdminDashboard() {
           </div>
         </section>
 
+        {/* Platform statistics */}
+        <section className="mt-8 rounded-xl bg-white p-6 shadow-sm">
+          <h3 className="font-semibold text-slate-800">Platform Overview</h3>
+
+          <p className="mt-2 text-sm text-slate-500">
+            Monitor the platform and its activities.
+          </p>
+
+          {isLoadingStatistics && (
+            <p className="mt-6 text-sm text-slate-600">
+              Loading platform statistics...
+            </p>
+          )}
+
+          {!isLoadingStatistics && statisticsError && (
+            <div className="mt-5 rounded-lg bg-red-50 p-4">
+              <p role="alert" className="text-sm text-red-700">
+                {statisticsError}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsLoadingStatistics(true);
+                  setStatisticsError("");
+                  setStatistics(null);
+                  // Re-fetch by reloading the dashboard.
+                  window.location.reload();
+                }}
+                className="mt-3 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+              >
+                Try again
+              </button>
+            </div>
+          )}
+
+          {!isLoadingStatistics && statistics && (
+            <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-5">
+                <p className="text-sm font-medium text-indigo-700">
+                  Total Users
+                </p>
+                <p className="mt-3 text-3xl font-bold text-indigo-900">
+                  {statistics.total_users}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-blue-100 bg-blue-50 p-5">
+                <p className="text-sm font-medium text-blue-700">
+                  Total Students
+                </p>
+                <p className="mt-3 text-3xl font-bold text-blue-900">
+                  {statistics.total_students}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-purple-100 bg-purple-50 p-5">
+                <p className="text-sm font-medium text-purple-700">
+                  Total Admins
+                </p>
+                <p className="mt-3 text-3xl font-bold text-purple-900">
+                  {statistics.total_admins}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-green-100 bg-green-50 p-5">
+                <p className="text-sm font-medium text-green-700">
+                  Active Users
+                </p>
+                <p className="mt-3 text-3xl font-bold text-green-900">
+                  {statistics.active_users}
+                </p>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* User management */}
         <section className="mt-8 rounded-xl bg-white p-6 shadow-sm">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -375,6 +560,7 @@ function AdminDashboard() {
               <p role="alert" className="text-sm text-red-700">
                 {loadError}
               </p>
+
               <button
                 type="button"
                 onClick={() => {
@@ -409,9 +595,11 @@ function AdminDashboard() {
                     <th className="px-3 py-3">Action</th>
                   </tr>
                 </thead>
+
                 <tbody>
                   {users.map((account) => {
                     const ownAccount = isOwnAccount(account, currentAdmin);
+
                     const isUpdating = pendingUserId === account.id;
 
                     return (
@@ -422,12 +610,15 @@ function AdminDashboard() {
                         <td className="px-3 py-4 font-medium text-slate-800">
                           {account.full_name}
                         </td>
+
                         <td className="px-3 py-4 text-slate-600">
                           {account.email}
                         </td>
+
                         <td className="px-3 py-4 text-slate-600">
                           {formatRole(account.role)}
                         </td>
+
                         <td className="px-3 py-4">
                           <span
                             className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
@@ -439,6 +630,7 @@ function AdminDashboard() {
                             {account.is_verified ? "Verified" : "Not verified"}
                           </span>
                         </td>
+
                         <td className="px-3 py-4">
                           <span
                             className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
@@ -450,9 +642,11 @@ function AdminDashboard() {
                             {account.is_active ? "Active" : "Inactive"}
                           </span>
                         </td>
-                        <td className="px-3 py-4 whitespace-nowrap text-slate-600">
+
+                        <td className="whitespace-nowrap px-3 py-4 text-slate-600">
                           {formatRegistrationDate(account.created_at)}
                         </td>
+
                         <td className="px-3 py-4">
                           {ownAccount && account.is_active ? (
                             <span className="text-xs font-medium text-slate-500">
@@ -488,15 +682,9 @@ function AdminDashboard() {
             </div>
           )}
         </section>
-
-        <section className="mt-8 rounded-xl bg-white p-6 shadow-sm">
-          <h3 className="font-semibold text-slate-800">Platform Overview</h3>
-          <p className="mt-2 text-sm text-slate-500">
-            Monitor the platform and its activities.
-          </p>
-        </section>
       </main>
 
+      {/* Deactivation confirmation dialog */}
       {confirmUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4">
           <div
@@ -511,11 +699,11 @@ function AdminDashboard() {
             >
               Deactivate account
             </h3>
+
             <p className="mt-3 text-sm text-slate-600">
-              Deactivate{" "}
-              <strong>{confirmUser.full_name}</strong> ({confirmUser.email})?
-              This person will no longer be able to sign in until the account
-              is activated again.
+              Deactivate <strong>{confirmUser.full_name}</strong> (
+              {confirmUser.email})? This person will no longer be able to sign
+              in until the account is activated again.
             </p>
 
             {actionError && (
@@ -536,6 +724,7 @@ function AdminDashboard() {
               >
                 Cancel
               </button>
+
               <button
                 type="button"
                 onClick={() => {

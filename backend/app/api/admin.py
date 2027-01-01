@@ -212,3 +212,38 @@ def download_student_resume_for_admin(
             or "application/octet-stream"
         ),
     )
+# --------------------------------------------------
+# Get platform statistics
+# --------------------------------------------------
+
+@router.get("/statistics")
+def get_admin_statistics(
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(require_role("admin")),
+):
+    total_users = db.query(User).count()
+
+    total_students = (
+        db.query(User)
+        .filter(User.role == "student")
+        .count()
+    )
+
+    total_admins = (
+        db.query(User)
+        .filter(User.role == "admin")
+        .count()
+    )
+
+    active_users = (
+        db.query(User)
+        .filter(User.is_active.is_(True))
+        .count()
+    )
+
+    return {
+        "total_users": total_users,
+        "total_students": total_students,
+        "total_admins": total_admins,
+        "active_users": active_users,
+    }
