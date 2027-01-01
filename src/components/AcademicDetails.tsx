@@ -13,6 +13,20 @@ interface AcademicInfo {
   active_backlogs: number | null;
 }
 
+interface AcademicSuggestions {
+  college_name?: string | null;
+  degree?: string | null;
+  branch?: string | null;
+  cgpa?: string | number | null;
+  graduation_year?: number | null;
+  tenth_percentage?: string | number | null;
+  twelfth_percentage?: string | number | null;
+}
+
+interface AcademicDetailsProps {
+  suggestions?: AcademicSuggestions | null;
+}
+
 const emptyAcademic: AcademicInfo = {
   college_name: "",
   degree: "",
@@ -31,11 +45,60 @@ function toNumberOrNull(value: unknown): number | null {
   }
 
   const converted = Number(value);
-
   return Number.isFinite(converted) ? converted : null;
 }
 
-function AcademicDetails() {
+function applyAcademicSuggestions(
+  base: AcademicInfo,
+  suggestions?: AcademicSuggestions | null,
+): AcademicInfo {
+  if (!suggestions) {
+    return base;
+  }
+
+  const updated = { ...base };
+
+  if (!updated.college_name?.trim() && suggestions.college_name?.trim()) {
+    updated.college_name = suggestions.college_name;
+  }
+
+  if (!updated.degree?.trim() && suggestions.degree?.trim()) {
+    updated.degree = suggestions.degree;
+  }
+
+  if (!updated.branch?.trim() && suggestions.branch?.trim()) {
+    updated.branch = suggestions.branch;
+  }
+
+  if (updated.cgpa === null && suggestions.cgpa != null) {
+    updated.cgpa = toNumberOrNull(suggestions.cgpa);
+  }
+
+  if (
+    updated.graduation_year === null &&
+    suggestions.graduation_year != null
+  ) {
+    updated.graduation_year = toNumberOrNull(suggestions.graduation_year);
+  }
+
+  if (
+    updated.tenth_percentage === null &&
+    suggestions.tenth_percentage != null
+  ) {
+    updated.tenth_percentage = toNumberOrNull(suggestions.tenth_percentage);
+  }
+
+  if (
+    updated.twelfth_percentage === null &&
+    suggestions.twelfth_percentage != null
+  ) {
+    updated.twelfth_percentage = toNumberOrNull(suggestions.twelfth_percentage);
+  }
+
+  return updated;
+}
+
+function AcademicDetails({ suggestions }: AcademicDetailsProps) {
   const [formData, setFormData] = useState<AcademicInfo>(emptyAcademic);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -51,9 +114,7 @@ function AcademicDetails() {
 
     const data = await response.json();
     const academic = data.academic || {};
-    console.log("Academic details received:", data.academic);
-
-    setFormData({
+    const loaded: AcademicInfo = {
       college_name: academic.college_name ?? "",
       degree: academic.degree ?? "",
       branch: academic.branch ?? "",
@@ -63,7 +124,38 @@ function AcademicDetails() {
       tenth_percentage: toNumberOrNull(academic.tenth_percentage),
       twelfth_percentage: toNumberOrNull(academic.twelfth_percentage),
       active_backlogs: toNumberOrNull(academic.active_backlogs),
-    });
+    };
+
+    // Keep anything the student already typed before this response returned.
+    // Saved values still fill fields the student has not touched.
+    setFormData((previous) => ({
+      college_name: previous.college_name?.trim()
+        ? previous.college_name
+        : loaded.college_name,
+      degree: previous.degree?.trim() ? previous.degree : loaded.degree,
+      branch: previous.branch?.trim() ? previous.branch : loaded.branch,
+      current_semester:
+        previous.current_semester !== null
+          ? previous.current_semester
+          : loaded.current_semester,
+      cgpa: previous.cgpa !== null ? previous.cgpa : loaded.cgpa,
+      graduation_year:
+        previous.graduation_year !== null
+          ? previous.graduation_year
+          : loaded.graduation_year,
+      tenth_percentage:
+        previous.tenth_percentage !== null
+          ? previous.tenth_percentage
+          : loaded.tenth_percentage,
+      twelfth_percentage:
+        previous.twelfth_percentage !== null
+          ? previous.twelfth_percentage
+          : loaded.twelfth_percentage,
+      active_backlogs:
+        previous.active_backlogs !== null
+          ? previous.active_backlogs
+          : loaded.active_backlogs,
+    }));
   }
 
   useEffect(() => {
@@ -79,6 +171,18 @@ function AcademicDetails() {
 
     initialize();
   }, []);
+
+  // Apply suggestions only after the saved profile is loaded, and only
+  // into fields that are still empty.
+  useEffect(() => {
+    if (isLoading || !suggestions) return;
+
+    setFormData((previous) => applyAcademicSuggestions(previous, suggestions));
+    setError("");
+    setSuccess(
+      "Resume suggestions added. Please review your academic details.",
+    );
+  }, [suggestions, isLoading]);
 
   function handleChange(field: keyof AcademicInfo, value: string) {
     setFormData((previous) => ({
@@ -156,7 +260,8 @@ function AcademicDetails() {
       <h3 className="text-lg font-bold text-slate-800">Academic Details</h3>
 
       <p className="mt-1 text-sm text-slate-500">
-        Add your current education and academic performance.
+        Review the details extracted from your resume and complete any missing
+        information.
       </p>
 
       {isLoading && (

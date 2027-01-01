@@ -10,10 +10,45 @@ interface Resume {
   uploaded_at: string;
 }
 
-function ResumeManagement() {
+export interface ResumeExtractionSuggestions {
+  personal: {
+    phone?: string | null;
+    city?: string | null;
+    state?: string | null;
+    linkedin_url?: string | null;
+    github_url?: string | null;
+    portfolio_url?: string | null;
+    summary?: string | null;
+  } | null;
+  academic: {
+    college_name?: string | null;
+    degree?: string | null;
+    branch?: string | null;
+    cgpa?: string | number | null;
+    graduation_year?: number | null;
+    tenth_percentage?: string | number | null;
+    twelfth_percentage?: string | number | null;
+  } | null;
+  skills: string[];
+}
+
+interface ResumeExtractionResponse {
+  suggestions: ResumeExtractionSuggestions;
+  warnings: string[];
+}
+
+interface ResumeManagementProps {
+  onApplySuggestions?: (suggestions: ResumeExtractionSuggestions) => void;
+}
+
+function ResumeManagement({ onApplySuggestions }: ResumeManagementProps) {
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [extractingId, setExtractingId] = useState<string | null>(null);
+  const [pendingSuggestions, setPendingSuggestions] =
+    useState<ResumeExtractionSuggestions | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -23,7 +58,6 @@ function ResumeManagement() {
   async function loadResumes() {
     try {
       setError("");
-
       const response = await apiFetch("/api/profile");
 
       if (!response.ok) {
@@ -57,7 +91,6 @@ function ResumeManagement() {
 
   async function handleUpload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
-
     if (!file) return;
 
     setError("");
@@ -92,7 +125,6 @@ function ResumeManagement() {
       const formData = new FormData();
       formData.append("file", file);
 
-      // Corrected endpoint: backend expects /resumes (plural).
       const response = await apiFetch("/api/profile/resumes", {
         method: "POST",
         body: formData,
@@ -111,6 +143,49 @@ function ResumeManagement() {
       setUploading(false);
       event.target.value = "";
     }
+  }
+
+  async function handleExtract(resume: Resume) {
+    try {
+      setError("");
+      setSuccess("");
+      setPendingSuggestions(null);
+      setWarnings([]);
+      setExtractingId(resume.id);
+
+      const response = await apiFetch(
+        `/api/profile/resumes/${resume.id}/extract`,
+        { method: "POST" },
+      );
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.detail || "Unable to extract resume details.");
+      }
+
+      const data: ResumeExtractionResponse = await response.json();
+
+      setPendingSuggestions(data.suggestions);
+      setWarnings(data.warnings || []);
+      setSuccess("Resume analysed. Review the detected details below.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Resume extraction failed.",
+      );
+    } finally {
+      setExtractingId(null);
+    }
+  }
+
+  function handleApplySuggestions() {
+    if (!pendingSuggestions || !onApplySuggestions) return;
+
+    onApplySuggestions(pendingSuggestions);
+    setPendingSuggestions(null);
+    setWarnings([]);
+    setSuccess(
+      "Suggestions added to your profile fields. Review and save each section.",
+    );
   }
 
   async function handleSetPrimary(resumeId: string) {
@@ -192,15 +267,24 @@ function ResumeManagement() {
     }
   }
 
+  const detectedPersonalCount = pendingSuggestions?.personal
+    ? Object.values(pendingSuggestions.personal).filter(Boolean).length
+    : 0;
+
+  const detectedAcademicCount = pendingSuggestions?.academic
+    ? Object.values(pendingSuggestions.academic).filter(
+        (value) => value !== null && value !== undefined && value !== "",
+      ).length
+    : 0;
+
   return (
     <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mt-6">
       <div className="mb-5">
         <h2 className="text-xl font-semibold text-indigo-700">
           Resume Management
         </h2>
-
         <p className="text-sm text-slate-500 mt-1">
-          Upload and manage your resumes for placement opportunities.
+          Upload your resume and use it to prefill your profile details.
         </p>
       </div>
 
@@ -218,7 +302,6 @@ function ResumeManagement() {
 
       <div className="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center">
         <div className="text-3xl mb-2">📄</div>
-
         <h3 className="font-medium text-slate-800">Upload your resume</h3>
 
         <p className="text-sm text-slate-500 mt-1 mb-4">
@@ -227,7 +310,6 @@ function ResumeManagement() {
 
         <label className="inline-block cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-sm font-medium">
           {uploading ? "Uploading..." : "Choose File"}
-
           <input
             type="file"
             accept=".pdf,.doc,.docx"
@@ -283,6 +365,17 @@ function ResumeManagement() {
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
+                      onClick={() => handleExtract(resume)}
+                      disabled={extractingId !== null}
+                      className="px-3 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      {extractingId === resume.id
+                        ? "Analysing..."
+                        : "Extract Details"}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handleDownload(resume)}
                       className="px-3 py-2 text-sm rounded-lg border border-indigo-200 text-indigo-700 hover:bg-indigo-50"
                     >
@@ -313,6 +406,115 @@ function ResumeManagement() {
           </div>
         )}
       </div>
+
+      {pendingSuggestions && (
+        <div className="mt-6 border border-indigo-200 bg-indigo-50/50 rounded-xl p-5">
+          <h3 className="font-semibold text-slate-800">
+            Detected Resume Details
+          </h3>
+
+          <p className="text-sm text-slate-600 mt-1">
+            We found some information in your resume. Review it before applying.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+            <div className="bg-white rounded-lg p-3 border border-slate-200">
+              <p className="text-xl font-semibold text-indigo-700">
+                {detectedPersonalCount}
+              </p>
+              <p className="text-xs text-slate-500">Personal details</p>
+            </div>
+
+            <div className="bg-white rounded-lg p-3 border border-slate-200">
+              <p className="text-xl font-semibold text-indigo-700">
+                {detectedAcademicCount}
+              </p>
+              <p className="text-xs text-slate-500">Academic details</p>
+            </div>
+
+            <div className="bg-white rounded-lg p-3 border border-slate-200">
+              <p className="text-xl font-semibold text-indigo-700">
+                {pendingSuggestions.skills.length}
+              </p>
+              <p className="text-xs text-slate-500">Skills detected</p>
+            </div>
+          </div>
+
+          {pendingSuggestions.academic && (
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                ["College", pendingSuggestions.academic.college_name],
+                ["Degree", pendingSuggestions.academic.degree],
+                ["Branch", pendingSuggestions.academic.branch],
+                ["CGPA", pendingSuggestions.academic.cgpa],
+                [
+                  "Graduation year",
+                  pendingSuggestions.academic.graduation_year,
+                ],
+              ]
+                .filter(
+                  ([, value]) =>
+                    value !== null && value !== undefined && value !== "",
+                )
+                .map(([label, value]) => (
+                  <div
+                    key={label}
+                    className="bg-white rounded-lg p-3 border border-slate-200"
+                  >
+                    <p className="text-xs text-slate-500">{label}</p>
+                    <p className="text-sm font-medium text-slate-800 mt-1 break-words">
+                      {value}
+                    </p>
+                  </div>
+                ))}
+            </div>
+          )}
+
+          {pendingSuggestions.skills.length > 0 && (
+            <div className="mt-4">
+              <p className="text-sm font-medium text-slate-700 mb-2">
+                Detected skills
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {pendingSuggestions.skills.map((skill) => (
+                  <span
+                    key={skill}
+                    className="text-xs bg-white border border-indigo-200 text-indigo-700 rounded-full px-3 py-1"
+                  >
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {warnings.length > 0 && (
+            <div className="mt-4 text-sm text-amber-700">
+              <p className="font-medium">Please note:</p>
+              <ul className="list-disc pl-5 mt-1">
+                {warnings.map((warning, index) => (
+                  <li key={index}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {onApplySuggestions && (
+            <button
+              type="button"
+              onClick={handleApplySuggestions}
+              className="mt-5 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-sm font-medium"
+            >
+              Apply Suggestions to Profile
+            </button>
+          )}
+
+          <p className="text-xs text-slate-500 mt-3">
+            Your existing profile information will be preserved. You can review
+            and save the suggested details in their respective sections.
+          </p>
+        </div>
+      )}
     </section>
   );
 }

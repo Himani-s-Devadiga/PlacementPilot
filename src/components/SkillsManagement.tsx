@@ -8,13 +8,17 @@ interface Skill {
   proficiency: "beginner" | "intermediate" | "advanced" | "expert" | null;
 }
 
+interface SkillsManagementProps {
+  suggestions?: string[];
+}
+
 const emptySkill: Skill = {
   name: "",
   category: "technical",
   proficiency: "beginner",
 };
 
-function SkillsManagement() {
+function SkillsManagement({ suggestions = [] }: SkillsManagementProps) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [newSkill, setNewSkill] = useState<Skill>({ ...emptySkill });
   const [isLoading, setIsLoading] = useState(true);
@@ -68,6 +72,51 @@ function SkillsManagement() {
       active = false;
     };
   }, []);
+
+  // Add resume-extracted skills without replacing existing skills.
+  useEffect(() => {
+    if (isLoading || suggestions.length === 0) {
+      return;
+    }
+
+    let addedCount = 0;
+
+    setSkills((previous) => {
+      const existingNames = new Set(
+        previous.map((skill) => skill.name.trim().toLowerCase()),
+      );
+
+      const newSuggestions: Skill[] = [];
+
+      for (const suggestion of suggestions) {
+        const name = suggestion.trim();
+        const normalizedName = name.toLowerCase();
+
+        if (!name || existingNames.has(normalizedName)) {
+          continue;
+        }
+
+        existingNames.add(normalizedName);
+
+        newSuggestions.push({
+          name,
+          category: "technical",
+          proficiency: "beginner",
+        });
+      }
+
+      addedCount = newSuggestions.length;
+
+      return [...previous, ...newSuggestions];
+    });
+
+    setError("");
+    setSuccess(
+      addedCount > 0
+        ? `${addedCount} new skill(s) added from your resume. Review and click Save Skills to save them.`
+        : "No new skills found. Your existing skills are unchanged.",
+    );
+  }, [suggestions, isLoading]);
 
   function addSkill() {
     setError("");
@@ -171,7 +220,8 @@ function SkillsManagement() {
       <h3 className="text-lg font-bold text-slate-800">Skills</h3>
 
       <p className="mt-1 text-sm text-slate-500">
-        Add your technical and soft skills.
+        Add your technical and soft skills. Skills detected from your resume
+        will appear here for review.
       </p>
 
       {isLoading ? (
