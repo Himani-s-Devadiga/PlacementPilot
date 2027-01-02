@@ -8,6 +8,9 @@ from sqlalchemy.orm import Session
 from app.core.dependencies import require_role
 from app.db.dependencies import get_db
 from app.models.user import User
+from app.schemas.student_profile import ResumeATSAnalysisResponse
+
+from app.services.resume_ats_service import analyse_resume
 from app.schemas.student_profile import (
     StudentAcademicResponse,
     StudentAcademicUpdate,
@@ -351,3 +354,39 @@ def extract_student_resume(
     extracted_text = extract_resume_text(file_path)
 
     return extract_resume_suggestions(extracted_text)
+
+# --------------------------------------------------
+# ATS Resume Analysis
+# --------------------------------------------------
+
+@router.post(
+    "/resumes/{resume_id}/ats-analysis",
+    response_model=ResumeATSAnalysisResponse,
+)
+def analyse_student_resume(
+    resume_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role("student")),
+):
+    resume = get_student_resume_by_id(
+        db,
+        current_user.id,
+        resume_id,
+    )
+
+    if resume is None:
+        from fastapi import HTTPException, status
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Resume not found.",
+        )
+
+    file_path = get_resume_file_path(
+        db,
+        current_user.id,
+        resume_id,
+    )
+
+    extracted_text = extract_resume_text(file_path)
+
+    return analyse_resume(extracted_text)

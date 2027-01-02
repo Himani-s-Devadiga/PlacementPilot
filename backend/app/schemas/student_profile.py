@@ -144,3 +144,23 @@ class ResumeExtractionSuggestions(BaseModel):
 class ResumeExtractionResponse(BaseModel):
     suggestions: ResumeExtractionSuggestions
     warnings: list[str] = Field(default_factory=list)
+
+# --------------------------------------------------
+# ATS Resume Analysis
+# --------------------------------------------------
+
+class ResumeATSCategoryScores(BaseModel):
+    contact_information: int
+    resume_sections: int
+    skills: int
+    readability: int
+    professional_profile: int
+
+
+class ResumeATSAnalysisResponse(BaseModel):
+    overall_score: int
+    rating: str
+    category_scores: ResumeATSCategoryScores
+    matched_skills: list[str] = Field(default_factory=list)
+    suggestions: list[str] = Field(default_factory=list)
+    word_count: int

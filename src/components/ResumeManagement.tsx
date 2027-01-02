@@ -1,3 +1,4 @@
+
 import { useEffect, useState, type ChangeEvent } from "react";
 import { apiFetch } from "../services/api";
 
@@ -37,6 +38,21 @@ interface ResumeExtractionResponse {
   warnings: string[];
 }
 
+interface ResumeATSAnalysis {
+  overall_score: number;
+  rating: string;
+  category_scores: {
+    contact_information: number;
+    resume_sections: number;
+    skills: number;
+    readability: number;
+    professional_profile: number;
+  };
+  matched_skills: string[];
+  suggestions: string[];
+  word_count: number;
+}
+
 interface ResumeManagementProps {
   onApplySuggestions?: (suggestions: ResumeExtractionSuggestions) => void;
 }
@@ -46,6 +62,14 @@ function ResumeManagement({ onApplySuggestions }: ResumeManagementProps) {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [extractingId, setExtractingId] = useState<string | null>(null);
+  const [analysingId, setAnalysingId] = useState<string | null>(null);
+
+  const [atsResult, setAtsResult] = useState<{
+    resumeId: string;
+    filename: string;
+    analysis: ResumeATSAnalysis;
+  } | null>(null);
+
   const [pendingSuggestions, setPendingSuggestions] =
     useState<ResumeExtractionSuggestions | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -177,6 +201,41 @@ function ResumeManagement({ onApplySuggestions }: ResumeManagementProps) {
     }
   }
 
+  async function handleAnalyse(resume: Resume) {
+    try {
+      setError("");
+      setSuccess("");
+      setAtsResult(null);
+      setAnalysingId(resume.id);
+
+      const response = await apiFetch(
+        `/api/profile/resumes/${resume.id}/ats-analysis`,
+        { method: "POST" },
+      );
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.detail || "Unable to analyse resume.");
+      }
+
+      const data: ResumeATSAnalysis = await response.json();
+
+      setAtsResult({
+        resumeId: resume.id,
+        filename: resume.original_filename,
+        analysis: data,
+      });
+
+      setSuccess("ATS analysis completed successfully!");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "ATS analysis failed.",
+      );
+    } finally {
+      setAnalysingId(null);
+    }
+  }
+
   function handleApplySuggestions() {
     if (!pendingSuggestions || !onApplySuggestions) return;
 
@@ -260,6 +319,10 @@ function ResumeManagement({ onApplySuggestions }: ResumeManagementProps) {
         throw new Error(data.detail || "Unable to delete resume.");
       }
 
+      if (atsResult?.resumeId === resumeId) {
+        setAtsResult(null);
+      }
+
       setSuccess("Resume deleted successfully!");
       await loadResumes();
     } catch (err) {
@@ -277,6 +340,36 @@ function ResumeManagement({ onApplySuggestions }: ResumeManagementProps) {
       ).length
     : 0;
 
+  const categoryBreakdown = atsResult
+    ? [
+        {
+          label: "Contact Information",
+          score: atsResult.analysis.category_scores.contact_information,
+          maximum: 20,
+        },
+        {
+          label: "Resume Sections",
+          score: atsResult.analysis.category_scores.resume_sections,
+          maximum: 25,
+        },
+        {
+          label: "Skills",
+          score: atsResult.analysis.category_scores.skills,
+          maximum: 20,
+        },
+        {
+          label: "Readability",
+          score: atsResult.analysis.category_scores.readability,
+          maximum: 20,
+        },
+        {
+          label: "Professional Profile",
+          score: atsResult.analysis.category_scores.professional_profile,
+          maximum: 15,
+        },
+      ]
+    : [];
+
   return (
     <section className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mt-6">
       <div className="mb-5">
@@ -284,7 +377,8 @@ function ResumeManagement({ onApplySuggestions }: ResumeManagementProps) {
           Resume Management
         </h2>
         <p className="text-sm text-slate-500 mt-1">
-          Upload your resume and use it to prefill your profile details.
+          Upload your resume, prefill your profile and check its ATS
+          friendliness.
         </p>
       </div>
 
@@ -366,12 +460,23 @@ function ResumeManagement({ onApplySuggestions }: ResumeManagementProps) {
                     <button
                       type="button"
                       onClick={() => handleExtract(resume)}
-                      disabled={extractingId !== null}
+                      disabled={extractingId !== null || analysingId !== null}
                       className="px-3 py-2 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
                     >
                       {extractingId === resume.id
-                        ? "Analysing..."
+                        ? "Extracting..."
                         : "Extract Details"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAnalyse(resume)}
+                      disabled={analysingId !== null || extractingId !== null}
+                      className="px-3 py-2 text-sm rounded-lg bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-50"
+                    >
+                      {analysingId === resume.id
+                        ? "Analysing..."
+                        : "Analyse Resume"}
                     </button>
 
                     <button
@@ -406,6 +511,108 @@ function ResumeManagement({ onApplySuggestions }: ResumeManagementProps) {
           </div>
         )}
       </div>
+
+      {atsResult && (
+        <div className="mt-6 border border-purple-200 bg-purple-50/40 rounded-xl p-5">
+          <h3 className="font-semibold text-slate-800">
+            ATS Resume Analysis
+          </h3>
+
+          <p className="text-sm text-slate-500 mt-1 break-all">
+            Analysis for: {atsResult.filename}
+          </p>
+
+          <div className="mt-4 bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="w-28 h-28 rounded-full border-8 border-purple-200 flex flex-col items-center justify-center shrink-0">
+              <span className="text-3xl font-bold text-purple-700">
+                {atsResult.analysis.overall_score}
+              </span>
+              <span className="text-xs text-slate-500">out of 100</span>
+            </div>
+
+            <div>
+              <p className="text-sm text-slate-500">Overall rating</p>
+              <p className="text-xl font-semibold text-slate-800">
+                {atsResult.analysis.rating}
+              </p>
+              <p className="text-sm text-slate-600 mt-2">
+                Resume word count: {atsResult.analysis.word_count}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-5">
+            <h4 className="font-semibold text-slate-800 mb-3">
+              Category Breakdown
+            </h4>
+
+            <div className="space-y-4">
+              {categoryBreakdown.map((category) => (
+                <div key={category.label}>
+                  <div className="flex justify-between text-sm mb-1">
+                    <span className="text-slate-700">{category.label}</span>
+                    <span className="font-medium text-slate-800">
+                      {category.score}/{category.maximum}
+                    </span>
+                  </div>
+
+                  <div className="w-full bg-slate-200 rounded-full h-2.5">
+                    <div
+                      className="bg-purple-600 h-2.5 rounded-full"
+                      style={{
+                        width: `${(category.score / category.maximum) * 100}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {atsResult.analysis.matched_skills.length > 0 && (
+            <div className="mt-5">
+              <h4 className="font-semibold text-slate-800 mb-2">
+                Matched Skills
+              </h4>
+
+              <div className="flex flex-wrap gap-2">
+                {atsResult.analysis.matched_skills.map((skill) => (
+                  <span
+                    key={skill}
+                    className="text-xs bg-white border border-purple-200 text-purple-700 rounded-full px-3 py-1"
+                  >
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="mt-5">
+            <h4 className="font-semibold text-slate-800 mb-2">
+              Improvement Suggestions
+            </h4>
+
+            {atsResult.analysis.suggestions.length > 0 ? (
+              <ul className="list-disc pl-5 space-y-2 text-sm text-slate-700">
+                {atsResult.analysis.suggestions.map((suggestion, index) => (
+                  <li key={index}>{suggestion}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-slate-600">
+                No improvement suggestions at this time.
+              </p>
+            )}
+          </div>
+
+          <p className="text-xs text-slate-500 mt-5 border-t border-purple-100 pt-3">
+            This score is based on rule-based checks of resume content and
+            structure. It is an indicative score, not a guaranteed ATS
+            compatibility or job-selection prediction.
+          </p>
+        </div>
+      )}
 
       {pendingSuggestions && (
         <div className="mt-6 border border-indigo-200 bg-indigo-50/50 rounded-xl p-5">
